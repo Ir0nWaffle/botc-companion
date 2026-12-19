@@ -2,6 +2,7 @@
 
 A private player's notebook for **Blood on the Clocktower**, built for phones and tablets at a live table. It keeps track of what is going on, helps you work out who is lying, and, if you are evil, helps you keep your cover story straight. Everything stays in your browser. Nothing is sent anywhere, and it works offline once it has loaded.
 
+- **Quick notes**: the gold *Note* button on every tab takes a one-line note: type, optionally tap who said or did it, press Enter. Names you type link the note to those players' timelines, and it is dated to the current phase. Each player's sheet also has a quick-note box at the top, and the Info tab lists every note.
 - **Town**: the circle of players in seating order. Tap a player to record their public claim, deaths, ghost votes, your read on them, notes, and a timeline of what they said and did. The circle only ever shows public claims, never your true role.
 - **Info**: a log of what you learned and what others say they learned (Empath numbers, Washerwoman and Investigator pings, Fortune Teller checks, Undertaker reveals, Oracle, Flowergirl, Slayer shots and more), always with *who said it*. Quick prompts per character make logging fast.
 - **Votes**: nominations, who voted, votes needed, executions, night deaths and ghost votes.

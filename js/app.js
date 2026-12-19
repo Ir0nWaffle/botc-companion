@@ -212,6 +212,9 @@
       const saved = noteDraft && noteDraft.plan ? state.bluff.plan : state.notes;
       keep = !!noteDraft && ok(noteDraft.player) && (!noteDraft.id || saved.some(n => n.id === noteDraft.id));
       if (keep) noteDraft.targets = noteDraft.targets.filter(ok);
+    } else if (sheetKind === 'quick') {
+      keep = !!quickDraft && (!quickDraft.id || state.notes.some(n => n.id === quickDraft.id));
+      if (keep && !ok(quickDraft.player)) quickDraft.player = '';
     } else if (sheetKind === 'ev') {
       keep = !!draft && (draft.source === 'st' || ok(draft.source)) && (!draft.id || state.evidence.some(e => e.id === draft.id));
       if (keep) draft.players = draft.players.filter(ok);
@@ -272,6 +275,7 @@
       b.classList.toggle('active', on);
       if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
     });
+    $('#fab').hidden = !state.players.length || uiTab === 'setup';
     const ph = state.phase;
     $('#phase-chip').innerHTML = state.players.length
       ? `<span class="chip ${ph.kind}">${PHASE_ICON[ph.kind]} ${Engine.phaseLabel(ph)}</span><button class="btn small" data-act="next-phase" title="Advance to the next phase" aria-label="Next phase, now ${Engine.phaseLabel(ph)}">Next ›</button>`
@@ -323,7 +327,7 @@
   }
   // ── Character picker ─────────────────────────────────────────────────────
   // One reusable layer over whatever is open. It never touches the sheet underneath, so drafts survive.
-  const PAGE_SEL = '#view, #town-pane, .tabs, .topbar';
+  const PAGE_SEL = '#view, #town-pane, .tabs, .topbar, .fab';
   let pickerState = null;
   const normName = (x) => String(x || '').toLowerCase().replace(/[^a-z0-9]/g, '');
   // Whatever is under the top layer cannot be reached by keyboard, pointer or screen reader: the page while a sheet is
@@ -580,6 +584,9 @@
       ${res && !isMe ? `<p><span class="pct" style="color:${ringColor(p)}">${Math.round(res.evil * 100)}% evil</span> · <span class="muted">${Math.round(res.demon * 100)}% Demon</span></p>
         ${res.reasons.map(r => `<div class="reason"><span class="${r.delta > 0 ? 'up' : 'down'}">${r.delta > 0 ? '▲' : '▼'} ${Math.abs(Math.round(r.delta * 100))}</span> ${esc(r.label)}</div>`).join('')}` : ''}
       <div class="stack" style="margin-top:12px">
+        <div><label class="field" for="pquick">Quick note</label>
+          <div class="quick-add"><input id="pquick" type="text" enterkeyhint="done" autocomplete="off" data-input="pquick" data-pid="${p.id}" value="${esc(pquick.pid === p.id ? pquick.text : '')}" placeholder="${isMe ? 'What you did or learned…' : 'What did ' + esc(p.name) + ' say or do?'}">
+          <button class="btn primary" data-act="quick-add" data-pid="${p.id}">Add</button></div></div>
         ${isMe ? trueRoleCard(p) : ''}
         <div><label class="field" for="claim-btn">${isMe ? 'What you are telling the table' : 'What they claim to be'}</label>
           ${pickField(Engine.latestClaim(p), 'claim', '— no claim —', `data-pid="${p.id}"`)}
@@ -605,7 +612,7 @@
         <div><label class="field" for="pnotes">Notes</label><textarea id="pnotes" data-input="pnotes" data-pid="${p.id}" placeholder="${isMe ? 'Your plan, suspicions, things to remember…' : 'What did they tell you? Who do they defend?'}">${esc(p.notes || '')}</textarea></div>
         <div class="row"><button class="btn primary" data-act="log-from" data-pid="${p.id}">Log info ${isMe ? 'you' : esc(p.name)} learned</button>
           ${isMe ? '' : `<button class="btn" data-act="log-about" data-pid="${p.id}">Log info about ${esc(p.name)}</button>`}
-          <button class="btn" data-act="new-note" data-pid="${p.id}">+ Add to timeline</button></div>
+          <button class="btn" data-act="new-note" data-pid="${p.id}">+ Detailed note</button></div>
         ${timelineHtml(p.id)}
       </div>`);
   }
@@ -649,7 +656,7 @@
     }
     const n = it.note;
     const kind = (NOTE_KINDS.find(k => k[0] === n.kind) || NOTE_KINDS[2])[1];
-    const by = it.mentioned ? `${esc(pname(n.player))} · ` : '';
+    const by = it.mentioned ? `${n.player ? esc(pname(n.player)) : 'Table note'} · ` : '';
     const badge = n.player === state.meId && pid === state.meId
       ? `<span class="story ${n.story === 'true' ? 'private' : 'public'}">${n.story === 'true' ? 'Private truth' : 'Told the table'}</span>` : '';
     return row(`${by}${kind} ${badge}`, noteText(n), `data-act="edit-note" data-noteid="${n.id}" role="button" tabindex="0"`);
@@ -703,6 +710,40 @@
   function backToPlayer(pid) { noteDraft = null; draft = null; evReturn = null; sheetKind = 'player:' + pid; sheetPlayer(pid); }
   let noteReturn = false; // true when the note form was opened from the Bluff tab rather than a player's sheet
   function leaveNote(pid) { if (noteReturn) closeSheet(); else backToPlayer(pid); }
+
+  // ── Quick notes ──────────────────────────────────────────────────────────
+  // One line, one tap to save, from any tab. Names typed in the note link it to those players.
+  let quickDraft = null;     // { id, player, when, text, orig }; kept when the sheet is dismissed so a stray tap loses nothing
+  let pquick = { pid: '', text: '' }; // text typed in a player's quick-note row but not added yet
+  const reEsc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  function mentionedIn(text, exceptId) {
+    return state.players.filter(p => p.id !== exceptId && p.name.trim() && new RegExp(`(?<![\\p{L}\\p{N}])${reEsc(p.name.trim())}(?![\\p{L}\\p{N}])`, 'iu').test(text)).map(p => p.id);
+  }
+  function quickNote(text, who, base = {}) {
+    const mine = !!who && who === state.meId;
+    return { id: uid(), when: { ...state.phase }, char: '', ...base, player: who, kind: mine ? 'did' : 'said', targets: mentionedIn(text, who), text, story: mine ? 'true' : 'public' };
+  }
+  function openQuick(note) {
+    if (!quickDraft || note) quickDraft = note ? { id: note.id, player: note.player, when: note.when, text: note.text, orig: note } : { id: null, player: '', when: { ...state.phase }, text: '' };
+    if (quickDraft.player && !player(quickDraft.player)) quickDraft.player = '';
+    sheetKind = 'quick'; sheetQuick();
+    const t = $('#quick-text'); if (t) t.focus();
+  }
+  function sheetQuick() {
+    const d = quickDraft;
+    openSheet(`
+      <div class="grab"></div><button class="btn small close" data-act="close-sheet">Close</button>
+      <h2>${d.id ? 'Edit note' : 'Quick note'}</h2>
+      <div class="stack">
+        <div><label class="field" for="quick-text">${esc(Engine.phaseLabel(d.when))}</label>
+          <input id="quick-text" type="text" enterkeyhint="done" autocomplete="off" data-input="quick-text" value="${esc(d.text)}" placeholder="e.g. Ben says Empath, got a 1"></div>
+        <div>${grpLbl('qwho', 'Who said or did it? <span class="faint">(optional)</span>')}
+          <div class="chips" ${grp('qwho')}>${state.players.map(p => `<button class="chip-btn ${p.dead ? 'dead' : ''} ${d.player === p.id ? 'on' : ''}" data-act="quick-who" data-pid="${p.id}">${esc(p.name)}${p.id === state.meId ? ' (you)' : ''}</button>`).join('')}</div>
+          <div class="faint faint-row">Names in your note are linked to those players automatically.</div></div>
+        <div class="row"><button class="btn primary" data-act="quick-save">Save note</button>${d.id ? '<button class="btn danger" data-act="quick-del">Delete</button>' : ''}</div>
+        ${d.id ? '' : `<div class="row"><span class="faint">Or log:</span><button class="btn small" data-act="quick-to-info">Info</button><button class="btn small" data-act="quick-to-nom">Nomination</button></div>`}
+      </div>`);
+  }
 
   // ── Bluff Studio ─────────────────────────────────────────────────────────
   function bluffStoryHtml() {
@@ -1015,11 +1056,24 @@
     const list = [...state.evidence].sort((a, b) => (b.when.n * 2 + (b.when.kind === 'day')) - (a.when.n * 2 + (a.when.kind === 'day')));
     return `
       <div class="card">
-        <div class="row between"><h2>Info log</h2><button class="btn primary" data-act="new-ev">+ Log info</button></div>
+        <div class="row between"><h2>Info log</h2><div class="row"><button class="btn" data-act="quick-note">+ Note</button><button class="btn primary" data-act="new-ev">+ Log info</button></div></div>
         <p class="faint" style="margin-top:0">Record everything you learn and everything other players tell you about their info, with who said it.
         The "Who's lying?" tab checks which stories can all be true together.</p>
       </div>
-      ${list.length ? list.map(entryHtml).join('') : '<div class="empty">Nothing logged yet. After night 1, log what you learned and what others say they learned.</div>'}`;
+      ${list.length ? list.map(entryHtml).join('') : '<div class="empty">Nothing logged yet. After night 1, log what you learned and what others say they learned.</div>'}
+      ${notesFeedHtml()}`;
+  }
+  // Every note in one place, newest first, however it was added. Notes about nobody in particular live only here.
+  function notesFeedHtml() {
+    if (!state.notes.length) return '';
+    const rows = state.notes.map((n, i) => ({ n, i })).sort((a, b) => (Engine.phaseRank(b.n.when) - Engine.phaseRank(a.n.when)) || (b.i - a.i)).map(({ n }) => {
+      const act = n.player ? 'edit-note' : 'edit-quick';
+      return `<div class="note-row" data-act="${act}" data-noteid="${n.id}" role="button" tabindex="0" style="cursor:pointer">
+        <div class="meta">${esc(Engine.phaseLabel(n.when))} · ${n.player ? esc(pname(n.player)) : 'Table'}${n.story === 'true' ? ' · private' : ''}</div>
+        <div>${n.text ? esc(n.text) : (NOTE_KINDS.find(k => k[0] === n.kind) || NOTE_KINDS[2])[1]}</div>
+        ${n.targets.length || n.char ? `<div class="meta">${[n.targets.map(id => esc(pname(id))).join(', '), n.char ? esc(ci(n.char).name) : ''].filter(Boolean).join(' · ')}</div>` : ''}</div>`;
+    }).join('');
+    return `<div class="field" style="margin:20px 2px 8px">Notes</div>${rows}`;
   }
 
   // ── Votes / days ─────────────────────────────────────────────────────────
@@ -1169,7 +1223,7 @@
   }
   function closeSheet() {
     closePicker(false); $('#sheet').hidden = true; $('#sheet-backdrop').hidden = true; $('#sheet').removeAttribute('aria-labelledby');
-    sheetKind = null; shownKind = null; draft = null; nomDraft = null; noteDraft = null; evReturn = null; noteReturn = false; scriptDraft = null; syncLayer(); render();
+    sheetKind = null; shownKind = null; draft = null; nomDraft = null; noteDraft = null; evReturn = null; noteReturn = false; scriptDraft = null; if (quickDraft && quickDraft.id) quickDraft = null; syncLayer(); render();
     const o = sheetOpener; sheetOpener = null; activator = null;
     const back = o && ((o.el && o.el.isConnected ? o.el : null) || (o.key ? document.querySelector(o.key) : null));
     if (back) back.focus({ preventScroll: true });
@@ -1217,6 +1271,7 @@
     else if (sheetKind === 'ev') sheetEvidence();
     else if (sheetKind === 'nom') sheetNom();
     else if (sheetKind === 'note') sheetNote();
+    else if (sheetKind === 'quick') sheetQuick();
     else if (sheetKind === 'script') sheetScript();
   }
 
@@ -1553,6 +1608,33 @@
       case 'quick-death':
         record(() => `${p.name}: ${p.dead ? 'died at night' : 'alive'}`, () => setDeath(p, p.dead ? '' : 'night'));
         commit(); break;
+      case 'quick-note': openQuick(); break;
+      case 'edit-quick': { const n = state.notes.find(x => x.id === el.dataset.noteid); if (n) openQuick(n); break; }
+      case 'quick-who': {
+        quickDraft.player = quickDraft.player === pid ? '' : pid;
+        document.querySelectorAll('#sheet [data-act="quick-who"]').forEach(b => b.classList.toggle('on', b.dataset.pid === quickDraft.player));
+        syncPressed($('#sheet')); $('#quick-text').focus(); break;
+      }
+      case 'quick-save': {
+        const d = quickDraft, text = d.text.trim();
+        if (!text) { $('#quick-text').focus(); toast('Type a note first'); return; }
+        if (d.id) record('Note updated', () => { state.notes = state.notes.map(n => (n.id === d.id ? { ...d.orig, id: d.id, player: d.player, text, targets: mentionedIn(text, d.player), story: d.player && d.player === state.meId ? d.orig.story : 'public' } : n)); });
+        else record(d.player ? () => `Noted for ${pname(d.player)}` : 'Noted', () => { state.notes.push(quickNote(text, d.player, { when: d.when })); });
+        quickDraft = null; save(); closeSheet(); break;
+      }
+      case 'quick-del': {
+        const nid = quickDraft.id;
+        record('Note deleted', () => { state.notes = state.notes.filter(n => n.id !== nid); });
+        save(); closeSheet(); break;
+      }
+      case 'quick-to-info': newDraft(state.meId, null); openEv(null); break;
+      case 'quick-to-nom': nomDraft = { id: null, day: state.phase.n, nominator: '', nominee: '', voters: [], votes: 0, executed: false }; sheetKind = 'nom'; sheetNom(); break;
+      case 'quick-add': {
+        const text = (pquick.pid === pid ? pquick.text : '').trim();
+        if (!text) { const f = $('#pquick'); if (f) f.focus(); return; }
+        record(() => `Added to ${p.name}'s timeline`, () => { state.notes.push(quickNote(text, pid)); });
+        pquick = { pid: '', text: '' }; save(); sheetPlayer(pid); { const f = $('#pquick'); if (f) f.focus(); } break;
+      }
       case 'new-note':
         noteDraft = { id: null, player: pid, when: { ...state.phase }, kind: pid === state.meId ? 'did' : 'said', targets: [], char: '', text: '', story: pid === state.meId ? 'true' : 'public' };
         sheetKind = 'note'; sheetNote(); break;
@@ -1744,12 +1826,19 @@
       else if (k === 'sc-name') { d.name = el.value; d.dirty = true; }
       else { d.hb[{ 'sc-hb-name': 'name', 'sc-hb-team': 'team', 'sc-hb-ability': 'ability' }[k]] = el.value; d.dirty = true; }
     }
+    else if (el.dataset.input === 'quick-text' && quickDraft) quickDraft.text = el.value;
+    else if (el.dataset.input === 'pquick') pquick = { pid: el.dataset.pid, text: el.value };
     else if (el.dataset.draft === 'text' && draft) draft.text = el.value;
     else if (el.dataset.note === 'text' && noteDraft) noteDraft.text = el.value;
   });
   document.addEventListener('keydown', (e) => {
     // Enter in the picker's search picks the only match.
     if (e.key === 'Enter' && e.target.id === 'picker-q') { const hits = $('#picker-list').querySelectorAll('.pick'); if (hits.length === 1) { e.preventDefault(); hits[0].click(); } }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.isComposing) return;
+    const id = e.target.id;
+    if (id === 'quick-text' || id === 'pquick') { e.preventDefault(); const b = document.querySelector(id === 'quick-text' ? '[data-act="quick-save"]' : '[data-act="quick-add"]'); if (b) b.click(); }
   });
   document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.id === 'new-player') { e.preventDefault(); document.querySelector('[data-act="add-player"]').click(); } });
 

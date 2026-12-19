@@ -145,9 +145,9 @@ b.team-townsfolk, b.team-outsider, b.team-minion, b.team-demon, b.team-traveller
 .legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; }
 
 /* Lists */
-.entry { padding: 10px 13px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-sm); margin-bottom: 8px; overflow-wrap: anywhere; }
-.entry:hover { background: var(--panel-2); }
-.entry .meta { font-size: .76rem; color: var(--text-faint); margin-bottom: 2px; }
+.entry, .note-row { padding: 10px 13px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-sm); margin-bottom: 8px; overflow-wrap: anywhere; }
+.entry:hover, .note-row:hover { background: var(--panel-2); }
+.entry .meta, .note-row .meta { font-size: .76rem; color: var(--text-faint); margin-bottom: 2px; }
 .tip { padding: 10px 13px; border-radius: var(--r-sm); margin-bottom: 8px; font-size: .92rem; border: 1px solid transparent; overflow-wrap: anywhere; }
 .tip.warn { background: var(--warn-bg); border-color: rgba(240,98,93,.26); }
 .tip.info { background: var(--info-bg); border-color: rgba(110,168,254,.2); }
@@ -243,6 +243,16 @@ body.layer-open .toast { bottom: auto; top: calc(10px + env(safe-area-inset-top)
   .tabs button { font-size: 10px; }
 }
 
+/* Quick note: always one tap away */
+.fab { position: fixed; right: max(16px, env(safe-area-inset-right)); bottom: calc(var(--nav) + 82px + env(safe-area-inset-bottom)); z-index: 35; min-height: 52px; padding: 0 20px 0 16px; border: 0; border-radius: 999px;
+  background: var(--gold); color: var(--on-gold); font: 750 .95rem/1 var(--font-ui); display: flex; align-items: center; gap: 8px; cursor: pointer; box-shadow: 0 8px 24px rgba(0,0,0,.5), 0 0 0 1px rgba(0,0,0,.25); transition: transform .08s; }
+.fab:active { transform: scale(.96); }
+.fab svg { width: 22px; height: 22px; }
+.fab[hidden], body.layer-open .fab { display: none; }
+.quick-add { display: flex; gap: 8px; align-items: stretch; }
+.quick-add input { flex: 1; min-width: 0; }
+.faint-row { margin-top: 6px; }
+
 /* Tablets in landscape and desktops: two panes */
 @media (min-width: 900px) {
   body { padding-bottom: 24px; padding-left: var(--rail); }
@@ -259,6 +269,7 @@ body.layer-open .toast { bottom: auto; top: calc(10px + env(safe-area-inset-top)
   .sheet, .picker { left: auto; top: 0; right: 0; bottom: 0; width: 460px; max-width: 92vw; max-height: none; height: 100vh; height: 100dvh; margin: 0; border: 0; border-left: 1px solid var(--line-strong); border-radius: 22px 0 0 22px; padding: 20px max(22px, env(safe-area-inset-right)) calc(20px + env(safe-area-inset-bottom)) 22px; box-shadow: -18px 0 50px rgba(0,0,0,.45); animation-name: sheet-side; }
   .sheet .grab, .picker .grab { display: none; }
   .picker { width: min(620px, 92vw); }
+  .fab { bottom: 24px; }
   .toast, body.layer-open .toast { top: auto; bottom: 24px; left: calc(var(--rail) + 24px); transform: none; max-width: min(420px, calc(100vw - var(--rail) - 520px)); }
 }
 @media (max-height: 540px) and (orientation: landscape) {

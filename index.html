@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="theme-color" content="#090B10">
 <title>Clocktower Companion</title>
 <meta name="description" content="A player's notebook for Blood on the Clocktower: track claims, info, votes and deaths, and get help working out who is lying.">
@@ -35,6 +35,8 @@
   <aside id="town-pane" aria-label="Town" hidden></aside>
   <main id="view"></main>
 </div>
+
+<button class="fab" id="fab" data-act="quick-note" hidden aria-label="Quick note" title="Quick note"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9a2.1 2.1 0 0 0-4-4L4 16v4ZM13.5 6.5l4 4"/></svg><span>Note</span></button>
 
 <nav class="tabs" id="tabs" aria-label="Main">
   <button data-tab="town"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><circle cx="12" cy="4.5" r="2"/><circle cx="19" cy="9.5" r="2"/><circle cx="16.5" cy="18" r="2"/><circle cx="7.5" cy="18" r="2"/><circle cx="5" cy="9.5" r="2"/></svg><span>Town</span></button>

@@ -905,7 +905,7 @@ const Engine = (() => {
     });
     const notes = (Array.isArray(s.notes) ? s.notes : []).flatMap((x) => {
       const id = x && safeId(x.id);
-      if (!id || !seen.has(x.player)) return [];
+      if (!id || (x.player !== '' && !seen.has(x.player))) return [];
       return [{ id, player: x.player, when: safePhase(x.when), kind: ['did', 'learned', 'said'].includes(x.kind) ? x.kind : 'said',
         targets: safeIds(x.targets).filter(t => seen.has(t)), char: safeId(x.char) || '', text: safeText(x.text, 2000),
         story: x.story === 'true' && x.player === s.meId ? 'true' : 'public' }];

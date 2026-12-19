@@ -232,7 +232,7 @@ def run(browser, T):
     # real service worker: install, take control, then go offline
     page.evaluate("navigator.serviceWorker.ready.then(() => true)"); page.reload(); page.wait_for_function("navigator.serviceWorker.controller !== null")
     cached = page.evaluate("caches.keys().then(async ks => ({ keys: ks, files: (await (await caches.open(ks[0])).keys()).map(r => new URL(r.url).pathname) }))")
-    check(cached['keys'] == ['clocktower-companion-v10'], f'one cache, named for this version ({cached["keys"]})')
+    check(cached['keys'] == ['clocktower-companion-v11'], f'one cache, named for this version ({cached["keys"]})')
     check(all(('/' + f.lstrip('./') if f != './' else '/') in cached['files'] for f in files), 'the install cached every file in the list')
     page.evaluate("([k]) => localStorage.setItem(k, JSON.stringify({v: 3, scriptId: 'trouble-brewing', players: [{id: 'a', name: 'Offline Olive', claims: []}], tab: 'setup'}))", [KEY])
     ctx.set_offline(True)
@@ -248,7 +248,7 @@ def run(browser, T):
     r = page.evaluate("""async (src) => {
       const origin = location.origin, now = () => performance.now(), out = {};
       const make = (netFn, opts = {}) => {
-        const handlers = {}, store = new Map(), names = new Set(opts.names || ['clocktower-companion-v10']), deleted = [];
+        const handlers = {}, store = new Map(), names = new Set(opts.names || ['clocktower-companion-v11']), deleted = [];
         const entry = (k) => (typeof k === 'string' ? k : k.url).split('?')[0];
         const cacheObj = { put: async (k, v) => { if (opts.putFails) throw new Error('quota'); store.set(entry(k), v); }, match: async (k) => { const v = store.get(entry(k)); return v ? v.clone() : undefined; },
           addAll: async (rs) => { out.addAll = rs.map(r => [r.url, r.cache]); } };
@@ -290,7 +290,7 @@ def run(browser, T):
         const t = await w.dispatch(nav('/index.html')); await t.done; out.portalPage = await text(t.res); out.portalPageStore = await w.store.get(origin + '/index.html').text(); })());
       // install: fresh copies, all or nothing; activate: only older versions of this app go
       jobs.push((async () => { const w = make(async () => ok('x')); const waits = []; w.handlers.install({ waitUntil: p => waits.push(p) }); await Promise.all(waits); out.install = out.addAll; })());
-      jobs.push((async () => { const w = make(async () => ok('x'), { names: ['clocktower-companion-v7', 'clocktower-companion-v10', 'clocktower-companion-v6', 'someone-else'] }); const waits = []; w.handlers.activate({ waitUntil: p => waits.push(p) }); await Promise.all(waits); out.deleted = w.deleted.sort(); })());
+      jobs.push((async () => { const w = make(async () => ok('x'), { names: ['clocktower-companion-v7', 'clocktower-companion-v11', 'clocktower-companion-v6', 'someone-else'] }); const waits = []; w.handlers.activate({ waitUntil: p => waits.push(p) }); await Promise.all(waits); out.deleted = w.deleted.sort(); })());
       await Promise.all(jobs);
       return out;
     }""", sw_src)
@@ -656,4 +656,41 @@ def run(browser, T):
     check(not errs, f'play: no console errors in the whole game ({errs[:3]})')
     check(len(dialogs) >= 3, f'play: only the expected prompts and confirmations appeared ({len(dialogs)})')
     page.screenshot(path=str(SHOTS / 'launch-playtest-end.png'))
+    ctx.close()
+
+    # ═════════════ Quick notes ═════════════
+    ctx, page, errs = fresh()
+    load(page, game(), 'read')
+    names = {p['id']: p['name'] for p in S(page)['players']}
+    check(page.is_visible('#fab'), 'quick notes: the Note button is on screen away from Setup')
+    page.click('[data-tab="setup"]'); check(not page.is_visible('#fab'), 'quick notes: but not on Setup')
+    page.click('[data-tab="days"]'); page.click('#fab')
+    check(active(page) == 'quick-text', 'quick notes: the note field has focus straight away')
+    page.evaluate("document.querySelector('#sheet').scrollTop = 0")
+    audit_q = page.evaluate(AUDIT_JS); check(not audit_q, f'quick notes: the sheet passes the accessibility audit ({audit_q[:3]})')
+    page.keyboard.type(f"{names['p2']} says he saw {names['p5']} ping")
+    page.click('[data-act="quick-who"][data-pid="p2"]')
+    check(active(page) == 'quick-text' and page.get_attribute('[data-act="quick-who"][data-pid="p2"]', 'aria-pressed') == 'true', 'quick notes: picking who keeps typing focus and shows the choice')
+    page.keyboard.press('Enter'); page.wait_for_timeout(50)
+    n = S(page)['notes'][-1]
+    check(page.is_hidden('#sheet') and n['player'] == 'p2' and n['targets'] == ['p5'] and n['when'] == {'kind': 'day', 'n': 2} and n['story'] == 'public', f'quick notes: Enter saves to the right player, links named players, dates it now ({n})')
+    page.click('#fab'); page.keyboard.type('Storyteller said nothing died'); page.click('#sheet-backdrop', position={'x': 20, 'y': 80})
+    page.click('#fab'); check(page.input_value('#quick-text') == 'Storyteller said nothing died', 'quick notes: a dismissed note is still there when reopened')
+    page.keyboard.press('Enter'); page.wait_for_timeout(50)
+    t = S(page)['notes'][-1]; check(t['player'] == '' and t['targets'] == [], 'quick notes: a note about nobody is kept as a table note')
+    page.reload(); check(any(x['player'] == '' for x in S(page)['notes']), 'quick notes: table notes survive a reload')
+    page.click('[data-tab="info"]')
+    rows = page.locator('.note-row'); check(rows.count() == 2 and 'Storyteller said nothing died' in rows.nth(0).inner_text(), 'quick notes: the Info tab lists every note, newest first')
+    rows.nth(0).click(); page.fill('#quick-text', 'Storyteller: no deaths'); page.keyboard.press('Enter'); page.wait_for_timeout(50)
+    check(S(page)['notes'][-1]['text'] == 'Storyteller: no deaths' and len(S(page)['notes']) == 2, 'quick notes: tapping a table note edits it in place')
+    page.click('[data-tab="town"]'); page.click('.token[data-pid="p4"]')
+    page.fill('#pquick', 'defended ' + names['p1']); page.keyboard.press('Enter'); page.wait_for_timeout(50)
+    n = S(page)['notes'][-1]
+    check(n['player'] == 'p4' and n['targets'] == ['p1'] and active(page) == 'pquick' and page.input_value('#pquick') == '' and 'defended' in page.inner_text('.timeline'), 'quick notes: the player sheet adds a timeline note with Enter and stays ready for the next')
+    page.click('.toast .toast-undo'); check(len(S(page)['notes']) == 2, 'quick notes: Undo takes a quick note back')
+    page.click('[data-act="close-sheet"]'); page.click('#fab'); page.click('[data-act="quick-to-nom"]')
+    check(page.locator('#sheet h2').inner_text().startswith('New nomination'), 'quick notes: the sheet leads on to a nomination')
+    page.keyboard.press('Escape')
+    page.screenshot(path=str(SHOTS / 'launch-quick-notes.png'))
+    check(not errs, f'quick notes: no console errors ({errs[:3]})')
     ctx.close()
